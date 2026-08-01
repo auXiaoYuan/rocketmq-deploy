@@ -1,0 +1,129 @@
+name: rocketmq-docker-cluster
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+    compress: "true"
+
+services:
+  namesrv:
+    image: apache/rocketmq:${ROCKETMQ_VERSION}
+    restart: unless-stopped
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: >-
+        -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-namesrv.xml
+    ports:
+      - "62876:9876"
+    volumes:
+      - ./conf/logback-namesrv.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-namesrv.xml:ro
+      - ./logs/namesrv:/home/rocketmq/logs
+    logging: *default-logging
+    networks:
+      - rocketmq
+
+  broker-master:
+    image: apache/rocketmq:${ROCKETMQ_VERSION}
+    restart: unless-stopped
+    depends_on:
+      - namesrv
+    environment:
+      JAVA_OPT_EXT: >-
+        -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml
+    command:
+      - sh
+      - mqbroker
+      - -c
+      - /home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-master.conf
+    ports:
+      - "60909:10909"
+      - "60911:10911"
+      - "60912:10912"
+    volumes:
+      - ./conf/broker-master.conf:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-master.conf:ro
+      - ./conf/logback-broker.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml:ro
+      - ./data/broker-master:/home/rocketmq/store
+      - ./logs/broker-master:/home/rocketmq/logs
+    logging: *default-logging
+    networks:
+      - rocketmq
+
+  broker-slave:
+    image: apache/rocketmq:${ROCKETMQ_VERSION}
+    restart: unless-stopped
+    depends_on:
+      - namesrv
+    environment:
+      JAVA_OPT_EXT: >-
+        -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml
+    command:
+      - sh
+      - mqbroker
+      - -c
+      - /home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-slave.conf
+    ports:
+      - "61909:10909"
+      - "61911:10911"
+      - "61912:10912"
+    volumes:
+      - ./conf/broker-slave.conf:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-slave.conf:ro
+      - ./conf/logback-broker.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml:ro
+      - ./data/broker-slave:/home/rocketmq/store
+      - ./logs/broker-slave:/home/rocketmq/logs
+    logging: *default-logging
+    networks:
+      - rocketmq
+
+  proxy:
+    image: apache/rocketmq:${ROCKETMQ_VERSION}
+    restart: unless-stopped
+    depends_on:
+      - namesrv
+      - broker-master
+      - broker-slave
+    environment:
+      JAVA_OPT_EXT: >-
+        -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-proxy.xml
+    command:
+      - sh
+      - mqproxy
+      - -n
+      - namesrv:9876
+      - -pc
+      - /home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/proxy.conf
+    ports:
+      - "62080:8080"
+      - "62081:8081"
+    volumes:
+      - ./conf/proxy.conf:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/proxy.conf:ro
+      - ./conf/logback-proxy.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-proxy.xml:ro
+      - ./logs/proxy:/home/rocketmq/logs
+    logging: *default-logging
+    networks:
+      - rocketmq
+
+  dashboard:
+    image: apacherocketmq/rocketmq-dashboard:${DASHBOARD_VERSION}
+    restart: unless-stopped
+    depends_on:
+      - namesrv
+    environment:
+      JAVA_OPTS: >-
+        -Dspring.config.additional-location=file:/tmp/dashboard.properties
+        -Duser.home=/tmp/rocketmq-dashboard
+        -Dlogging.config=file:/tmp/logback-dashboard.xml
+    ports:
+      - "61080:8080"
+    volumes:
+      - ./conf/dashboard.properties:/tmp/dashboard.properties:ro
+      - ./conf/logback-dashboard.xml:/tmp/logback-dashboard.xml:ro
+      - ./logs/dashboard:/tmp/rocketmq-dashboard
+    logging: *default-logging
+    networks:
+      - rocketmq
+
+networks:
+  rocketmq:
+    driver: bridge
