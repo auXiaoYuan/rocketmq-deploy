@@ -5,4 +5,5 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT_DIR}"
 
-docker compose down && docker compose up -d
+docker compose --profile dashboard down --remove-orphans
+docker compose up -d --remove-orphans

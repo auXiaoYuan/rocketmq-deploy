@@ -13,8 +13,11 @@ services:
     restart: unless-stopped
     command: sh mqnamesrv
     environment:
+      HEAP_OPTS: >-
+        -Xms128m -Xmx256m -Xmn64m
       JAVA_OPT_EXT: >-
         -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-namesrv.xml
+    mem_limit: 384m
     ports:
       - "62876:9876"
     volumes:
@@ -30,8 +33,12 @@ services:
     depends_on:
       - namesrv
     environment:
+      HEAP_OPTS: >-
+        -Xms512m -Xmx768m -Xmn256m
+        -XX:MaxDirectMemorySize=256m
       JAVA_OPT_EXT: >-
         -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml
+    mem_limit: 1280m
     command:
       - sh
       - mqbroker
@@ -40,38 +47,11 @@ services:
     ports:
       - "60909:10909"
       - "60911:10911"
-      - "60912:10912"
     volumes:
       - ./conf/broker-master.conf:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-master.conf:ro
       - ./conf/logback-broker.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml:ro
       - ./data/broker-master:/home/rocketmq/store
       - ./logs/broker-master:/home/rocketmq/logs
-    logging: *default-logging
-    networks:
-      - rocketmq
-
-  broker-slave:
-    image: apache/rocketmq:${ROCKETMQ_VERSION}
-    restart: unless-stopped
-    depends_on:
-      - namesrv
-    environment:
-      JAVA_OPT_EXT: >-
-        -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml
-    command:
-      - sh
-      - mqbroker
-      - -c
-      - /home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-slave.conf
-    ports:
-      - "61909:10909"
-      - "61911:10911"
-      - "61912:10912"
-    volumes:
-      - ./conf/broker-slave.conf:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/broker-slave.conf:ro
-      - ./conf/logback-broker.xml:/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-broker.xml:ro
-      - ./data/broker-slave:/home/rocketmq/store
-      - ./logs/broker-slave:/home/rocketmq/logs
     logging: *default-logging
     networks:
       - rocketmq
@@ -82,10 +62,13 @@ services:
     depends_on:
       - namesrv
       - broker-master
-      - broker-slave
     environment:
+      HEAP_OPTS: >-
+        -Xms256m -Xmx512m -Xmn128m
+        -XX:MaxDirectMemorySize=128m
       JAVA_OPT_EXT: >-
         -Dlogback.configurationFile=/home/rocketmq/rocketmq-${ROCKETMQ_VERSION}/conf/logback-proxy.xml
+    mem_limit: 768m
     command:
       - sh
       - mqproxy
@@ -107,13 +90,17 @@ services:
   dashboard:
     image: apacherocketmq/rocketmq-dashboard:${DASHBOARD_VERSION}
     restart: unless-stopped
+    profiles:
+      - dashboard
     depends_on:
       - namesrv
     environment:
       JAVA_OPTS: >-
+        -Xms128m -Xmx256m
         -Dspring.config.additional-location=file:/tmp/dashboard.properties
         -Duser.home=/tmp/rocketmq-dashboard
         -Dlogging.config=file:/tmp/logback-dashboard.xml
+    mem_limit: 384m
     ports:
       - "61080:8080"
     volumes:

@@ -19,10 +19,8 @@ fi
 
 cleanup_dirs=(
   "${ROOT_DIR}/data/broker-master"
-  "${ROOT_DIR}/data/broker-slave"
   "${ROOT_DIR}/logs/namesrv"
   "${ROOT_DIR}/logs/broker-master"
-  "${ROOT_DIR}/logs/broker-slave"
   "${ROOT_DIR}/logs/proxy"
   "${ROOT_DIR}/logs/dashboard"
 )
@@ -48,7 +46,7 @@ for path in "${cleanup_dirs[@]}"; do
   fi
 done
 
-docker compose down -v
+docker compose --profile dashboard down -v --remove-orphans
 
 for path in "${cleanup_dirs[@]}"; do
   mkdir -p "${path}"

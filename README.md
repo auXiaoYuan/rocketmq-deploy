@@ -1,11 +1,11 @@
 # rocketmq-docker-cluster
 
 用于个人学习和功能验证的 Apache RocketMQ 5.x Docker Compose 部署项目。
-项目固定使用 RocketMQ `5.4.0`，包含单 NameServer、`broker-a` 一主一从、
-独立 Cluster 模式 Proxy 和 Dashboard。
+项目固定使用 RocketMQ `5.4.0`，默认运行单 NameServer、单 Master Broker 和
+独立 Cluster 模式 Proxy；Dashboard 按需启动。
 
-> 本项目不是生产高可用方案。Master、Slave 位于同一台宿主机时，只能验证
-> 主从复制逻辑，不能提供宿主机故障下的物理容灾。
+> 本项目是面向 4 核 4 GiB 小规格主机和低流量场景的单 Broker 部署，不提供
+> Broker 副本、自动切主或宿主机故障容灾能力，不应作为生产高可用方案。
 
 ## 组件拓扑
 
@@ -16,25 +16,21 @@
                     | namesrv:9876             |
                     +------------+-------------+
                                  |
-                  +--------------+---------------+
-                  |                              |
-        +---------v----------+         +---------v----------+
-        | broker-master      |  SYNC   | broker-slave       |
-        | broker-a / id=0    +-------->| broker-a / id=1    |
-        | SYNC_MASTER        |         | SLAVE               |
-        +---------+----------+         +----------+----------+
-                  |                               |
-                  +---------------+---------------+
-                                  |
+                    +------------v-------------+
+                    | broker-master            |
+                    | broker-a / id=0           |
+                    | ASYNC_MASTER              |
+                    +------------+-------------+
+                                 |
                          +--------v--------+
  RocketMQ 5.x clients -->| proxy           |
                          | Cluster mode     |
                          | 8080 / 8081      |
                          +-----------------+
 
-                         +-----------------+
- Browser --------------->| dashboard:8080  |
-                         +-----------------+
+                   Optional profile: dashboard
+
+ Browser ---------------> dashboard:8080
 ```
 
 ## 组件说明
@@ -42,13 +38,12 @@
 | 服务 | 说明 |
 | --- | --- |
 | `namesrv` | 单节点 NameServer，按可扩展集群节点组织 |
-| `broker-master` | `broker-a` Master，`brokerId=0`，同步主从复制 |
-| `broker-slave` | `broker-a` Slave，`brokerId=1` |
+| `broker-master` | `broker-a` Master，`brokerId=0`，单 Broker 异步刷盘 |
 | `proxy` | RocketMQ 5.x 独立 Proxy，使用 Cluster 模式 |
-| `dashboard` | RocketMQ 可视化管理界面 |
+| `dashboard` | 按需启动的 RocketMQ 可视化管理界面 |
 
-不部署 Controller。Controller 用于自动切主和高可用管理，单个 Controller
-仍然是单点，当前学习环境部署它没有高可用收益。
+不部署 Slave 和 Controller。当前部署优先控制 4 GiB 主机的内存占用，不提供
+Broker 副本和自动切主。
 
 暂不部署 Exporter、Prometheus、Grafana。
 
@@ -59,13 +54,9 @@
 | NameServer | 9876 | 62876 | 路由发现 |
 | Broker Master | 10909 | 60909 | VIP 通道 |
 | Broker Master | 10911 | 60911 | Remoting |
-| Broker Master | 10912 | 60912 | HA 复制 |
-| Broker Slave | 10909 | 61909 | VIP 通道 |
-| Broker Slave | 10911 | 61911 | Remoting |
-| Broker Slave | 10912 | 61912 | HA 复制 |
 | Proxy | 8080 | 62080 | Remoting |
 | Proxy | 8081 | 62081 | gRPC |
-| Dashboard | 8080 | 61080 | Web 管理界面 |
+| Dashboard（按需） | 8080 | 61080 | Web 管理界面 |
 
 所有宿主机端口均以 `6` 开头。最初建议的 `69876`、`68080`、`68081`
 超过 TCP/UDP 端口最大值 `65535`，因此分别调整为 `62876`、`62080`、
@@ -77,7 +68,7 @@
 - Git
 - Docker Engine
 - Docker Compose v2 插件，命令为 `docker compose`
-- 建议至少 2 核 CPU、4 GB 可用内存和 40 GB 数据磁盘
+- 建议至少 2 核 CPU、4 GiB 物理内存和 40 GB 数据磁盘
 - 能访问 GitHub、Docker Hub 和 Docker 官方 RPM 仓库
 
 > CentOS 7 已停止维护，不建议继续用于新部署。Docker 官方当前支持仍在维护的
@@ -247,8 +238,8 @@ done
 sudo firewall-cmd --reload
 ```
 
-Broker 的 `60909/60911/60912` 和 `61909/61911/61912` 默认不建议暴露给
-不可信网络。优先让 RocketMQ 5.x 客户端通过 Proxy `62081` 访问。
+Broker 的 `60909/60911` 默认不建议暴露给不可信网络。优先让 RocketMQ 5.x
+客户端通过 Proxy `62081` 访问。
 
 RocketMQ 官方镜像通常以 UID/GID `3000` 运行。Linux 宿主机如果出现
 `Permission denied`，建议用 ACL 同时授权当前用户和容器用户：
@@ -267,7 +258,7 @@ macOS/Windows Docker Desktop 通常不需要执行该操作。不要为方便直
 
 | 类型 | 目标硬上限 | 说明 |
 | --- | ---: | --- |
-| `data/` | 8G | Master 和 Slave 的消息、消费队列及索引总和 |
+| `data/` | 8G | Master 的消息、消费队列及索引总和 |
 | `logs/` | 1G | NameServer、Broker、Proxy、Dashboard 文件日志总和 |
 | Docker 标准输出及运行开销 | 约 1G | Compose 日志轮转、容器元数据和波动空间 |
 
@@ -279,8 +270,8 @@ Broker 使用以下容量控制参数：
 - 数据盘使用率达到 75% 开始回收，80% 强制清理，85% 标记磁盘风险。
 - 缩小消息索引槽位和索引条目数量，降低每个 Broker 的索引文件占用。
 
-由于 Master 和 Slave 各保存一份消息，8G 数据预算并不等于 8G 业务消息容量。
-正常情况下，消息数据有效容量约为总数据空间的一半。
+当前只有一个 Master，不存在副本数据。8G 仍是整个 RocketMQ 存储目录的上限，
+其中还包含消费队列、索引和检查点，不能全部视为 CommitLog 业务消息容量。
 
 ### 硬上限要求
 
@@ -326,13 +317,25 @@ cd rocketmq-deploy
 直接使用 Compose：
 
 ```bash
-docker compose up -d
+docker compose up -d --remove-orphans
 ```
 
 或执行脚本：
 
 ```bash
 ./scripts/start.sh
+```
+
+以上命令默认只启动 NameServer、Master Broker 和 Proxy。需要 Dashboard 时执行：
+
+```bash
+docker compose --profile dashboard up -d
+```
+
+停止 Dashboard 但保留默认服务：
+
+```bash
+docker compose --profile dashboard stop dashboard
 ```
 
 脚本已设置可执行权限。如果文件经不保留权限的方式传输，可重新执行：
@@ -347,9 +350,8 @@ chmod +x scripts/*.sh
 ./scripts/status.sh
 ./scripts/logs.sh
 ./scripts/logs.sh broker-master
-./scripts/logs.sh broker-slave
 ./scripts/logs.sh proxy
-./scripts/logs.sh dashboard
+docker compose --profile dashboard logs -f --tail=200 dashboard
 ```
 
 也可以直接执行：
@@ -361,7 +363,7 @@ docker compose logs -f --tail=200
 
 ## 连接地址
 
-- Dashboard：<http://localhost:61080>
+- Dashboard（启用 profile 后）：<http://localhost:61080>
 - Proxy gRPC：`localhost:62081`
 - Proxy Remoting：`localhost:62080`
 - NameServer：`localhost:62876`
@@ -371,7 +373,7 @@ docker compose logs -f --tail=200
 
 ## 基础验证
 
-先确认五个容器均为运行状态：
+先确认三个默认容器均为运行状态：
 
 ```bash
 ./scripts/status.sh
@@ -392,17 +394,17 @@ docker compose exec broker-master \
 ```
 
 使用 RocketMQ 5.x 客户端时，Endpoint 配置为 `localhost:62081`。局域网客户端
-使用 `<宿主机IP>:62081`。验证完成后可通过 Dashboard 查看集群、Topic 和
-消费者状态。
+使用 `<宿主机IP>:62081`。启用 Dashboard profile 后，可通过 Dashboard 查看
+集群、Topic 和消费者状态。
 
 ## 停止、重启和清理
 
 停止：
 
 ```bash
-docker compose down
-# 或
 ./scripts/stop.sh
+# 等价于
+docker compose --profile dashboard down --remove-orphans
 ```
 
 重启：
@@ -411,6 +413,9 @@ docker compose down
 ./scripts/restart.sh
 ```
 
+重启脚本会同时移除可能正在运行的 Dashboard，随后只启动三个默认服务。需要
+Dashboard 时，再次执行 `docker compose --profile dashboard up -d`。
+
 删除容器、卷、Broker 数据和日志：
 
 ```bash
@@ -418,7 +423,11 @@ docker compose down
 ```
 
 `clean.sh` 是危险操作，必须在交互式终端输入完整的 `yes` 才会继续。它只清理
-项目的 `data/` 和 `logs/` 叶子目录，并重建 `.gitkeep`。
+当前支持服务对应的 `data/` 和 `logs/` 叶子目录，并重建 `.gitkeep`。旧版本
+遗留的 Slave 数据不会被该脚本自动删除。
+
+`--remove-orphans` 会移除旧版 Compose 遗留的 Slave 容器，但不会删除宿主机
+`data/broker-slave/` 中的历史数据。确认不再需要后，应单独备份或人工清理。
 
 ## 配置说明
 
@@ -430,13 +439,30 @@ docker compose down
 
 ### `brokerIP1` 为什么使用服务名
 
-Master 和 Slave 的 `brokerIP1` 分别为 `broker-master` 和 `broker-slave`，
-这两个名称在 Compose 网络内可解析，适合 Proxy、Dashboard 和容器内工具访问。
+Master 的 `brokerIP1` 为 `broker-master`，该名称在 Compose 网络内可解析，
+适合 Proxy、Dashboard 和容器内工具访问。
 
 传统 Remoting 客户端如果直接在宿主机通过 NameServer 获取 Broker 路由，可能
 无法解析这些 Docker 服务名。此时优先使用 Proxy；确实需要从容器网络外直连
-Broker 时，应把 `brokerIP1` 改为客户端可访问的宿主机 IP，并重新规划主从复制
-和端口映射。不要写 `127.0.0.1`。
+Broker 时，应把 `brokerIP1` 改为客户端可访问的宿主机 IP，并重新规划端口映射。
+不要写 `127.0.0.1`。
+
+### 4 GiB 主机内存配置
+
+Compose 使用官方镜像支持的 `HEAP_OPTS` 覆盖默认 JVM 堆，并设置容器总内存
+上限：
+
+| 服务 | JVM 参数 | 容器内存上限 |
+| --- | --- | ---: |
+| NameServer | `-Xms128m -Xmx256m -Xmn64m` | 384 MiB |
+| Master Broker | `-Xms512m -Xmx768m -Xmn256m -XX:MaxDirectMemorySize=256m` | 1280 MiB |
+| Proxy | `-Xms256m -Xmx512m -Xmn128m -XX:MaxDirectMemorySize=128m` | 768 MiB |
+| Dashboard | `-Xms128m -Xmx256m` | 384 MiB |
+
+容器上限还要容纳 Metaspace、线程栈、JVM Native Memory 和文件页缓存，不能只按
+`Xmx` 设置。运行时使用 `docker stats --no-stream`、`free -h` 和容器重启次数
+观察实际占用；若出现 `OutOfMemoryError`、退出码 `137` 或 `OOMKilled=true`，
+应先增加对应服务内存，而不是继续压缩 JVM。
 
 ### Proxy 配置兼容性
 
@@ -451,18 +477,20 @@ Broker 时，应把 `brokerIP1` 改为客户端可访问的宿主机 IP，并重
 
 ### Dashboard 无法连接 NameServer
 
+先执行 `docker compose --profile dashboard up -d` 启动 Dashboard，然后检查：
+
 1. 确认 `namesrv` 正常：`docker compose ps namesrv`。
-2. 查看日志：`./scripts/logs.sh dashboard`。
+2. 查看日志：`docker compose --profile dashboard logs dashboard`。
 3. 确认 `conf/dashboard.properties` 中地址为 `namesrv:9876`，不是宿主机端口。
 4. 确认 Dashboard 与 NameServer 都加入 `rocketmq` 网络。
-5. 确认 `broker-master` 和 `broker-slave` 已成功注册。
+5. 确认 `broker-master` 已成功注册。
 
 ## 后续生产化方向
 
 - 部署多个 NameServer
 - 部署多个 Proxy，并在前面增加负载均衡
-- 将 Broker Master/Slave 部署到不同物理机
+- 增加 Broker 副本并部署到不同物理机
 - 部署 Controller 集群实现自动切主
 - 接入 Exporter、Prometheus 和 Grafana
 - 接入集中式日志采集
-- 增加 ACL、TLS、资源限制、健康检查和备份策略
+- 增加 ACL、TLS、健康检查和备份策略
