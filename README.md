@@ -158,10 +158,34 @@ sudo dnf install -y \
   docker-buildx-plugin docker-compose-plugin
 ```
 
-启动 Docker 并设置开机启动：
+仅启动本次 Docker 服务，不设置开机自动启动：
 
 ```bash
-sudo systemctl enable --now docker
+sudo systemctl start docker
+```
+
+为避免主机重启时 Docker 及配置了 `restart: unless-stopped` 的容器自动恢复，本项目
+默认不执行 `systemctl enable docker`。如果此前已经设置过 Docker 开机自启，可
+取消 `docker.service` 和 `docker.socket` 的自启：
+
+```bash
+sudo systemctl disable docker.service docker.socket
+```
+
+该命令只取消后续开机自启，不会停止当前正在运行的 Docker。需要立即停止时，应
+先停止本项目容器，再停止 Docker：
+
+```bash
+docker compose --profile dashboard down --remove-orphans
+sudo systemctl stop docker.service docker.socket
+```
+
+主机重启后需要使用 RocketMQ 时，手动启动 Docker，再进入项目启动容器：
+
+```bash
+sudo systemctl start docker
+cd rocketmq-deploy
+./scripts/start.sh
 ```
 
 验证安装：
@@ -193,6 +217,11 @@ docker ps
 授予该权限，后续 Docker 命令统一使用 `sudo docker ...`。
 
 #### 5. 下载项目
+
+如果云服务器无法访问 GitHub，导致 `git clone` 超时或失败，可参考第三方项目
+[maxiaof/github-hosts](https://github.com/maxiaof/github-hosts) 的说明更新
+GitHub Hosts，确认网络恢复后再执行以下命令。使用前应自行核对 Hosts 内容及
+项目可信度。
 
 ```bash
 git clone https://github.com/auXiaoYuan/rocketmq-deploy.git
@@ -306,6 +335,33 @@ du -sh data logs
 - 每个容器的 Docker `json-file` 日志限制为 10MiB × 3，并压缩历史文件。
 - `logs/` 的 1G 独立文件系统是所有应用文件日志的最终硬上限。
 
+## Docker Hub 超时时准备镜像
+
+如果服务器直连 `registry-1.docker.io` 超时，可以通过 DaoCloud 公共代理下载
+RocketMQ 和 Dashboard 镜像，再为它们添加 Compose 使用的标准镜像标签：
+
+```bash
+docker pull m.daocloud.io/docker.io/apache/rocketmq:5.4.0 && \
+docker tag \
+  m.daocloud.io/docker.io/apache/rocketmq:5.4.0 \
+  apache/rocketmq:5.4.0 && \
+docker pull m.daocloud.io/docker.io/apacherocketmq/rocketmq-dashboard:latest && \
+docker tag \
+  m.daocloud.io/docker.io/apacherocketmq/rocketmq-dashboard:latest \
+  apacherocketmq/rocketmq-dashboard:latest
+```
+
+`docker pull` 通过代理下载镜像，`docker tag` 只增加本地名称引用，不会复制镜像
+数据。这组命令只准备镜像，不会启动容器。DaoCloud 是第三方公共代理，可能存在
+限流或可用性波动；镜像准备完成后可用以下命令确认：
+
+```bash
+docker image inspect \
+  apache/rocketmq:5.4.0 \
+  apacherocketmq/rocketmq-dashboard:latest >/dev/null && \
+echo "镜像准备完成"
+```
+
 ## 启动
 
 进入项目目录：
@@ -314,13 +370,27 @@ du -sh data logs
 cd rocketmq-deploy
 ```
 
-直接使用 Compose：
+确认脚本具有执行权限：
+
+```bash
+chmod +x scripts/*.sh
+```
+
+可以直接使用 Compose 启动。如果本地没有所需镜像，Compose 会尝试从
+Docker Hub 拉取：
 
 ```bash
 docker compose up -d --remove-orphans
 ```
 
-或执行脚本：
+如果已经通过上一节的 DaoCloud 命令准备好本地镜像，并且不希望 Compose 再访问
+Docker Hub，使用：
+
+```bash
+docker compose up -d --remove-orphans --pull never
+```
+
+也可以执行启动脚本。脚本会使用已有本地镜像，仅在本地缺少镜像时尝试拉取：
 
 ```bash
 ./scripts/start.sh
@@ -332,16 +402,16 @@ docker compose up -d --remove-orphans
 docker compose --profile dashboard up -d
 ```
 
+如果 Dashboard 镜像已经通过 DaoCloud 准备完成，也可以禁止再次拉取：
+
+```bash
+docker compose --profile dashboard up -d --pull never
+```
+
 停止 Dashboard 但保留默认服务：
 
 ```bash
 docker compose --profile dashboard stop dashboard
-```
-
-脚本已设置可执行权限。如果文件经不保留权限的方式传输，可重新执行：
-
-```bash
-chmod +x scripts/*.sh
 ```
 
 ## 查看状态和日志
