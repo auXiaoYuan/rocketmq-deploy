@@ -467,6 +467,59 @@ docker compose exec broker-master \
 使用 `<宿主机IP>:62081`。启用 Dashboard profile 后，可通过 Dashboard 查看
 集群、Topic 和消费者状态。
 
+## Go 收发消息示例
+
+仓库提供两个最小 Go 示例：
+
+- `producer_demo/`：向 `heyuan_helios_personal` 发送一条普通消息。
+- `comsumer_demo/`：持续消费该 Topic，打印消息并 ACK。
+
+示例使用 Apache RocketMQ 5.x gRPC Go SDK，默认连接
+`115.191.42.222:62081`，要求 Go 1.24 或更高版本。运行示例的机器必须能访问
+服务器 `62081/TCP`；云安全组和主机防火墙应只对实际客户端 IP 放行该端口，不要
+向整个公网开放。
+
+Consumer 默认使用消费者组 `heyuan_helios_personal_demo_consumer`，也可以通过
+`ROCKETMQ_CONSUMER_GROUP` 覆盖。同一消费者组的多个 Consumer 会共同分摊消息，
+不同消费者组各自维护消费进度并分别消费 Topic。RocketMQ 5.x 已废弃 Producer
+Group，当前 gRPC Go SDK 也没有 Producer Group 配置项，因此 Producer 只需配置
+Endpoint 和 Topic。
+
+先在一个终端启动 Consumer：
+
+```bash
+cd comsumer_demo
+go run .
+```
+
+Consumer 会持续等待消息，按 `Ctrl+C` 停止。再在另一个终端发送一条消息：
+
+```bash
+cd producer_demo
+go run .
+```
+
+Producer 成功后会打印 `message_id`，Consumer 会打印消息正文和 ACK 结果。可以
+通过环境变量覆盖默认配置：
+
+```bash
+ROCKETMQ_ENDPOINT=115.191.42.222:62081 \
+ROCKETMQ_TOPIC=heyuan_helios_personal \
+ROCKETMQ_MESSAGE="hello rocketmq" \
+go run .
+```
+
+```bash
+ROCKETMQ_ENDPOINT=115.191.42.222:62081 \
+ROCKETMQ_TOPIC=heyuan_helios_personal \
+ROCKETMQ_CONSUMER_GROUP=heyuan_helios_personal_demo_consumer \
+go run .
+```
+
+当前 Proxy 的 gRPC 端口使用 TLS 和自签名证书，Go SDK 默认允许连接该证书；部署
+未启用 ACL，因此示例不配置 AccessKey/SecretKey。它只适合本项目的功能验证
+环境；对外网开放前应配置可信证书和 ACL，或改为通过 VPN/内网访问。
+
 ## 停止、重启和清理
 
 停止：
@@ -538,10 +591,27 @@ Compose 使用官方镜像支持的 `HEAP_OPTS` 覆盖默认 JVM 堆，并设置
 
 `conf/proxy.conf` 按 RocketMQ 5.4.0 的 `mqproxy -pc` 参数要求使用 JSON
 内容，文件扩展名不影响解析。不同 RocketMQ 5.x 小版本的 Proxy 配置项可能变化。
+
+`useEndpointPortFromRequest=true` 用于 Docker 端口映射场景。客户端从宿主机
+`62081` 访问容器内 `8081` 时，Proxy 必须把客户端请求中的 `62081` 返回给 SDK；
+否则 Proxy 会返回容器监听端口 `8081`，外部客户端随后连接
+`<宿主机IP>:8081` 并超时。
+
+修改 `conf/proxy.conf` 后需要重建 Proxy 容器使配置生效：
+
+```bash
+docker compose up -d --no-deps --force-recreate proxy
+```
+
+如果 Go 客户端日志显示先成功连接 `62081`，随后出现
+`telemeter to <宿主机IP>:8081 failed`，说明服务器仍在运行旧配置。重建 Proxy
+后再重试客户端。
+
 如果 Proxy 因配置项不兼容启动失败：
 
 1. 查看 `./scripts/logs.sh proxy`。
-2. 优先保留 `namesrvAddr`、`grpcServerPort` 和 `remotingListenPort`。
+2. 优先保留 `namesrvAddr`、`grpcServerPort`、`useEndpointPortFromRequest` 和
+   `remotingListenPort`。
 3. 根据实际镜像版本的官方文档调整 `proxyMode` 或集群名配置。
 4. 修改 `.env` 版本后同步确认镜像内配置路径和字段。
 
