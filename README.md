@@ -460,24 +460,30 @@ docker compose exec broker-master \
 
 ```bash
 docker compose exec broker-master \
-  sh mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t TestTopic
+  sh mqadmin updateTopic -n namesrv:9876 -c DefaultCluster -t TestTopic \
+  -r 8 -w 8 -p 6
 ```
 
 使用 RocketMQ 5.x 客户端时，Endpoint 配置为 `localhost:62081`。局域网客户端
 使用 `<宿主机IP>:62081`。启用 Dashboard profile 后，可通过 Dashboard 查看
 集群、Topic 和消费者状态。
 
+其中 `-r 8 -w 8 -p 6` 分别表示读队列数、写队列数和读写权限。若 Consumer
+报 `ProxyException: no readable queue`，通常是 Topic 没有可读队列或权限不是
+读写，需要重新用上面的参数创建或更新 Topic。
+
 ## Go 收发消息示例
 
 仓库提供两个最小 Go 示例：
 
 - `producer_demo/`：向 `heyuan_helios_personal` 发送一条普通消息。
-- `comsumer_demo/`：持续消费该 Topic，打印消息并 ACK。
+- `consumer_demo/`：持续消费该 Topic，打印消息并 ACK。
 
-示例使用 Apache RocketMQ 5.x gRPC Go SDK，默认连接
-`115.191.42.222:62081`，要求 Go 1.24 或更高版本。运行示例的机器必须能访问
-服务器 `62081/TCP`；云安全组和主机防火墙应只对实际客户端 IP 放行该端口，不要
-向整个公网开放。
+示例使用 Apache RocketMQ 5.x gRPC Go SDK，默认连接 `localhost:62081`，要求
+Go 1.24 或更高版本。若在其他机器上运行示例，需要通过
+`ROCKETMQ_ENDPOINT=<Docker宿主机IP>:62081` 指定 RocketMQ Proxy gRPC 地址。
+运行示例的机器必须能访问服务器 `62081/TCP`；云安全组和主机防火墙应只对实际
+客户端 IP 放行该端口，不要向整个公网开放。
 
 Consumer 默认使用消费者组 `heyuan_helios_personal_demo_consumer`，也可以通过
 `ROCKETMQ_CONSUMER_GROUP` 覆盖。同一消费者组的多个 Consumer 会共同分摊消息，
@@ -485,10 +491,36 @@ Consumer 默认使用消费者组 `heyuan_helios_personal_demo_consumer`，也�
 Group，当前 gRPC Go SDK 也没有 Producer Group 配置项，因此 Producer 只需配置
 Endpoint 和 Topic。
 
+首次运行 Go 示例前，先显式创建 Topic 和消费者组，避免 Consumer 侧出现
+`no readable queue`：
+
+```bash
+docker compose exec broker-master sh mqadmin updateTopic \
+  -n namesrv:9876 \
+  -c DefaultCluster \
+  -t heyuan_helios_personal \
+  -r 8 \
+  -w 8 \
+  -p 6
+```
+
+```bash
+docker compose exec broker-master sh mqadmin updateSubGroup \
+  -n namesrv:9876 \
+  -c DefaultCluster \
+  -g heyuan_helios_personal_demo_consumer
+```
+
+如果刚更新过 Topic 或 Proxy 配置，可以重启 Proxy 刷新路由缓存：
+
+```bash
+docker compose restart proxy
+```
+
 先在一个终端启动 Consumer：
 
 ```bash
-cd comsumer_demo
+cd consumer_demo
 go run .
 ```
 
@@ -503,18 +535,21 @@ Producer 成功后会打印 `message_id`，Consumer 会打印消息正文和 ACK
 通过环境变量覆盖默认配置：
 
 ```bash
-ROCKETMQ_ENDPOINT=115.191.42.222:62081 \
+ROCKETMQ_ENDPOINT=<Docker宿主机IP>:62081 \
 ROCKETMQ_TOPIC=heyuan_helios_personal \
 ROCKETMQ_MESSAGE="hello rocketmq" \
 go run .
 ```
 
 ```bash
-ROCKETMQ_ENDPOINT=115.191.42.222:62081 \
+ROCKETMQ_ENDPOINT=<Docker宿主机IP>:62081 \
 ROCKETMQ_TOPIC=heyuan_helios_personal \
 ROCKETMQ_CONSUMER_GROUP=heyuan_helios_personal_demo_consumer \
 go run .
 ```
+
+Consumer 收到并 ACK 消息后，后续空轮询可能打印 `CODE: MESSAGE_NOT_FOUND`。
+这表示当前消费者组暂无新消息，不是消费失败。
 
 当前 Proxy 的 gRPC 端口使用 TLS 和自签名证书，Go SDK 默认允许连接该证书；部署
 未启用 ACL，因此示例不配置 AccessKey/SecretKey。它只适合本项目的功能验证
@@ -568,7 +603,7 @@ Master 的 `brokerIP1` 为 `broker-master`，该名称在 Compose 网络内可�
 传统 Remoting 客户端如果直接在宿主机通过 NameServer 获取 Broker 路由，可能
 无法解析这些 Docker 服务名。此时优先使用 Proxy；确实需要从容器网络外直连
 Broker 时，应把 `brokerIP1` 改为客户端可访问的宿主机 IP，并重新规划端口映射。
-不要写 `127.0.0.1`。
+不要写仅代表本机回环的地址。
 
 ### 4 GiB 主机内存配置
 

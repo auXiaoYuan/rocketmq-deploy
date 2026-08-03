@@ -1,4 +1,4 @@
-module github.com/auXiaoYuan/rocketmq-deploy/comsumer_demo
+module github.com/auXiaoYuan/rocketmq-deploy/consumer_demo
 
 go 1.24
 

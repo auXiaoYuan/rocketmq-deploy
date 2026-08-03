@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultEndpoint      = "115.191.42.222:62081"
+	defaultEndpoint      = "localhost:62081"
 	defaultTopic         = "heyuan_helios_personal"
 	defaultConsumerGroup = "heyuan_helios_personal_demo_consumer"
 )
